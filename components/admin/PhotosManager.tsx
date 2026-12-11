@@ -36,7 +36,7 @@ interface UploadItem {
 function uploadToCloudinary(
   file: File,
   onProgress: (pct: number) => void,
-): Promise<string> {
+): Promise<{ url: string; width?: number; height?: number }> {
   return new Promise((resolve, reject) => {
     const formData = new FormData();
     formData.append('file', file);
@@ -50,7 +50,8 @@ function uploadToCloudinary(
     };
     xhr.onload = () => {
       if (xhr.status === 200) {
-        resolve(JSON.parse(xhr.responseText).secure_url as string);
+        const res = JSON.parse(xhr.responseText);
+        resolve({ url: res.secure_url as string, width: res.width, height: res.height });
       } else {
         reject(new Error(`Upload mislukt (${xhr.status})`));
       }
@@ -105,11 +106,12 @@ export default function PhotosManager({ project, onBack }: PhotosManagerProps) {
       imageFiles.map(async (file, idx) => {
         const uid = newItems[idx].uid;
         try {
-          const url = await uploadToCloudinary(file, (pct) =>
+          const { url, width, height } = await uploadToCloudinary(file, (pct) =>
             updateUpload(uid, { progress: pct }),
           );
           await addDoc(collection(db, `projects/${project.id}/photos`), {
             url,
+            ...(width && height ? { width, height } : {}),
             partId: activePartId,
             order: startOrder + idx,
             name: file.name,
@@ -165,7 +167,7 @@ export default function PhotosManager({ project, onBack }: PhotosManagerProps) {
 
   const uploadCover = async (file: File) => {
     try {
-      const url = await uploadToCloudinary(file, () => {});
+      const { url } = await uploadToCloudinary(file, () => {});
       await updateDoc(doc(db, 'projects', project.id), { coverUrl: url });
       setCoverUrl(url);
     } catch (err) {

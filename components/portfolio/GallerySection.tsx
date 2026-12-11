@@ -1,100 +1,170 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
-import { cldUrl } from '@/lib/cloudinary';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { CloudinaryPreset } from '@/lib/cloudinary';
+import { runViewTransition } from '@/lib/viewTransition';
 import { ProjectPart, LightboxImage, Photo } from '@/types';
-import Lightbox from './Lightbox';
+import BlurImage from './BlurImage';
+import Lightbox, { LIGHTBOX_TRANSITION_NAME } from './Lightbox';
 
 interface GallerySectionProps {
   part: ProjectPart;
   partIndex: number;
   projectTitle: string;
-  /** All photos of the project (fetched once by ProjectDetail); null while loading */
-  photos: Photo[] | null;
+  /** Photos of this part, in order */
+  photos: Photo[];
+}
+
+type RowKind = 'full' | 'pair' | 'trio' | 'quad' | 'inset-right' | 'inset-left';
+type Row = { kind: RowKind; items: number[] };
+
+const ROW_SIZE: Record<RowKind, number> = {
+  full: 1,
+  pair: 2,
+  trio: 3,
+  quad: 4,
+  'inset-right': 1,
+  'inset-left': 1,
+};
+
+// Editorial rhythm per screen width: wider screens get more photos side by side.
+const RHYTHMS: { minWidth: number; kinds: RowKind[] }[] = [
+  { minWidth: 2400, kinds: ['full', 'quad', 'trio', 'quad', 'pair', 'quad'] },
+  { minWidth: 1600, kinds: ['full', 'trio', 'pair', 'trio', 'inset-right', 'trio'] },
+  { minWidth: 0, kinds: ['full', 'pair', 'inset-right', 'pair', 'inset-left'] },
+];
+
+function buildRows(count: number, width: number): Row[] {
+  const rhythm = (RHYTHMS.find((r) => width >= r.minWidth) ?? RHYTHMS[RHYTHMS.length - 1]).kinds;
+  const rows: Row[] = [];
+  let i = 0;
+  let step = 0;
+  while (i < count) {
+    let kind = rhythm[step % rhythm.length];
+    const left = count - i;
+    // Not enough photos left for this row: use the widest row that fits
+    if (ROW_SIZE[kind] > left) kind = left >= 3 ? 'trio' : left === 2 ? 'pair' : 'inset-right';
+    const size = ROW_SIZE[kind];
+    rows.push({ kind, items: Array.from({ length: size }, (_, k) => i + k) });
+    i += size;
+    step++;
+  }
+  return rows;
+}
+
+/** Tracks an element's width so the photo rhythm can follow the screen (and browser zoom). */
+function useElementWidth<T extends HTMLElement>(): [(el: T | null) => void, number] {
+  const [width, setWidth] = useState(0);
+  const observerRef = useRef<ResizeObserver | null>(null);
+  const ref = useCallback((el: T | null) => {
+    observerRef.current?.disconnect();
+    observerRef.current = null;
+    if (!el) return;
+    // Measure right away so the first render already uses the right rhythm
+    setWidth(el.getBoundingClientRect().width);
+    const ro = new ResizeObserver((entries) => setWidth(entries[0].contentRect.width));
+    ro.observe(el);
+    observerRef.current = ro;
+  }, []);
+  return [ref, width];
 }
 
 export default function GallerySection({ part, partIndex, projectTitle, photos }: GallerySectionProps) {
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const loading = photos === null;
+  const photoRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
-  const images = useMemo<LightboxImage[]>(() => {
-    if (!photos) return [];
-    const fromFirestore = photos
-      .filter((p) => p.partId === part.id)
-      .map((p) => ({ src: p.url, title: projectTitle, description: part.title }));
-    if (fromFirestore.length > 0) return fromFirestore;
+  const images: LightboxImage[] = useMemo(
+    () =>
+      photos.map((p) => ({
+        src: p.url,
+        title: projectTitle,
+        description: part.title,
+        width: p.width,
+        height: p.height,
+      })),
+    [photos, projectTitle, part.title]
+  );
 
-    // Folder-based fallback for local images: optimistically list foto1..foto100
-    // and rely on img onError to hide the ones that don't exist
-    if (!part.folder) return [];
-    return Array.from({ length: 100 }, (_, i) => ({
-      src: `/${part.folder}/foto${i + 1}.jpg`,
-      title: projectTitle,
-      description: part.title,
-    }));
-  }, [photos, part.id, part.folder, part.title, projectTitle]);
+  const [rowsRef, rowsWidth] = useElementWidth<HTMLDivElement>();
+  const rows = useMemo(() => buildRows(images.length, rowsWidth), [images.length, rowsWidth]);
 
-  const scroll = (dir: 1 | -1) => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollLeft += dir * 500;
-    }
+  const imgOf = (index: number) => photoRefs.current[index]?.querySelector('img') ?? null;
+
+  // Opening: the clicked photo grows into the lightbox
+  const openLightbox = (index: number) => {
+    const img = imgOf(index);
+    if (img) img.style.viewTransitionName = LIGHTBOX_TRANSITION_NAME;
+    runViewTransition(() => {
+      if (img) img.style.viewTransitionName = '';
+      setLightboxIndex(index);
+    });
   };
 
-  const handleNavigate = (dir: 1 | -1) => {
+  // Closing: the lightbox photo shrinks back into its place in the story
+  const closeLightbox = () => {
     if (lightboxIndex === null) return;
-    const next = lightboxIndex + dir;
-    if (next >= 0 && next < images.length) {
-      setLightboxIndex(next);
-    }
+    const index = lightboxIndex;
+    const button = photoRefs.current[index];
+    const img = imgOf(index);
+    button?.scrollIntoView({ block: 'center' });
+    const transition = runViewTransition(() => {
+      setLightboxIndex(null);
+      if (img) img.style.viewTransitionName = LIGHTBOX_TRANSITION_NAME;
+    });
+    const cleanup = () => {
+      if (img) img.style.viewTransitionName = '';
+      button?.focus({ preventScroll: true });
+    };
+    if (transition) transition.finished.finally(cleanup);
+    else cleanup();
+  };
+
+  const renderPhoto = (index: number, preset: CloudinaryPreset) => {
+    const image = images[index];
+    return (
+      <figure key={index} className="story-photo">
+        <button
+          type="button"
+          ref={(el) => {
+            photoRefs.current[index] = el;
+          }}
+          className="story-photo-btn"
+          onClick={() => openLightbox(index)}
+          aria-label={`Open foto ${index + 1} van ${images.length}`}
+        >
+          <BlurImage
+            src={image.src}
+            preset={preset}
+            alt={`${projectTitle} — ${part.title} — ${index + 1}`}
+            width={image.width}
+            height={image.height}
+            eager={index < 2}
+          />
+        </button>
+        <figcaption className="story-photo-index">{String(index + 1).padStart(2, '0')}</figcaption>
+      </figure>
+    );
   };
 
   return (
-    <div className="project-part">
-      <div className="part-header">
-        <span className="part-number">0{partIndex + 1}</span>
-        <span className="part-title">{part.title}</span>
-      </div>
+    <section className="story-part">
+      <header className="story-part-head">
+        <span className="story-part-number">Deel {String(partIndex + 1).padStart(2, '0')}</span>
+        <h3 className="story-part-title">{part.title}</h3>
+        {images.length > 0 && <span className="story-part-count">{images.length} foto&apos;s</span>}
+      </header>
 
-      {loading ? (
-        <div className="gallery-loading">
-          <div className="gallery-loading-spinner" />
-          <span>Foto&apos;s laden…</span>
-        </div>
-      ) : images.length === 0 ? (
+      {images.length === 0 ? (
         <div className="gallery-loading">
           <span>Foto&apos;s volgen binnenkort</span>
         </div>
       ) : (
-        <div className="gallery-container">
-          <button className="gallery-nav-btn prev" onClick={() => scroll(-1)}>‹</button>
-          <div className="gallery-scroll" ref={scrollRef}>
-            {images.map((img, i) => (
-              <div key={i} className="gallery-item">
-                <div
-                  className="gallery-image-wrapper"
-                  onClick={() => setLightboxIndex(i)}
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={cldUrl(img.src, 'gallery')}
-                    alt={`${projectTitle} — ${part.title} — ${i + 1}`}
-                    loading="lazy"
-                    onError={(e) => {
-                      const target = e.currentTarget;
-                      const item = target.closest('.gallery-item') as HTMLElement | null;
-                      if (item) item.style.display = 'none';
-                    }}
-                  />
-                </div>
-                <div className="gallery-caption">
-                  <h3>{projectTitle}</h3>
-                  <p>{part.title}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-          <button className="gallery-nav-btn next" onClick={() => scroll(1)}>›</button>
+        <div className="story-rows" ref={rowsRef}>
+          {rows.map((row, r) => (
+            <div key={r} className={`story-row story-row--${row.kind}`}>
+              {row.items.map((i) => renderPhoto(i, row.kind === 'full' ? 'large' : 'gallery'))}
+            </div>
+          ))}
         </div>
       )}
 
@@ -102,10 +172,10 @@ export default function GallerySection({ part, partIndex, projectTitle, photos }
         <Lightbox
           images={images}
           index={lightboxIndex}
-          onClose={() => setLightboxIndex(null)}
-          onNavigate={handleNavigate}
+          onClose={closeLightbox}
+          onNavigate={setLightboxIndex}
         />
       )}
-    </div>
+    </section>
   );
 }

@@ -21,10 +21,15 @@ export interface Photo {
   partId: string;
   order: number;
   name?: string;
+  /** Pixel size of the original, when known (stored on upload / read from local files) */
+  width?: number;
+  height?: number;
 }
 
 export interface LightboxImage {
   src: string;
   title: string;
   description: string;
+  width?: number;
+  height?: number;
 }

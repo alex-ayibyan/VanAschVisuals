@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  experimental: {
+    // React <ViewTransition> integration: card cover morphs into the project hero on navigation
+    viewTransition: true,
+  },
   turbopack: {
     root: __dirname,
   },

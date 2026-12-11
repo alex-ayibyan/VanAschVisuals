@@ -1,12 +1,7 @@
-'use client';
-
 import Image from 'next/image';
+import ScrollLink from '@/components/site/ScrollLink';
 
-interface HeroSectionProps {
-  onScrollToProjects: () => void;
-}
-
-export default function HeroSection({ onScrollToProjects }: HeroSectionProps) {
+export default function HeroSection() {
   return (
     <section className="hero">
       <div className="hero-media">
@@ -26,9 +21,9 @@ export default function HeroSection({ onScrollToProjects }: HeroSectionProps) {
         </h1>
         <div className="hero-meta">
           <span>Authentieke momenten, vastgelegd in beeld</span>
-          <button className="hero-scroll-cue" onClick={onScrollToProjects}>
+          <ScrollLink section="projects" className="hero-scroll-cue">
             Bekijk projecten <span className="arrow">↓</span>
-          </button>
+          </ScrollLink>
         </div>
       </div>
     </section>

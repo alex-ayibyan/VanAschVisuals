@@ -1,43 +1,58 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import ScrollLink from '@/components/site/ScrollLink';
 
-interface SiteHeaderProps {
-  onHome: () => void;
-  onNav: (sectionId: string) => void;
-  onBack?: () => void;
-  showBack: boolean;
-}
-
-export default function SiteHeader({ onHome, onNav, onBack, showBack }: SiteHeaderProps) {
+export default function SiteHeader() {
+  const pathname = usePathname();
+  const projectId = /^\/projecten\/([^/]+)/.exec(pathname)?.[1] ?? null;
   const [pastHero, setPastHero] = useState(false);
+  const [hidden, setHidden] = useState(false);
 
   useEffect(() => {
-    const update = () => setPastHero(window.scrollY >= window.innerHeight * 0.75);
+    let lastY = window.scrollY;
+    const update = () => {
+      const y = window.scrollY;
+      setPastHero(y >= window.innerHeight * 0.75);
+      // Hide while scrolling down, show again as soon as the visitor scrolls up (always near the top)
+      if (y < 160) {
+        setHidden(false);
+        lastY = y;
+      } else if (Math.abs(y - lastY) > 4) {
+        setHidden(y > lastY && y > 160);
+        lastY = y;
+      }
+    };
     const raf = requestAnimationFrame(update);
     window.addEventListener('scroll', update, { passive: true });
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener('scroll', update);
     };
-  }, []);
+  }, [pathname]);
 
-  const onHero = !showBack && !pastHero;
+  // Every page starts with a dark full-bleed hero, so the header begins in its light-on-dark style
+  const classes = ['site-header', !pastHero && 'on-hero', hidden && 'is-hidden'].filter(Boolean).join(' ');
 
   return (
-    <header className={`site-header${onHero ? ' on-hero' : ''}`}>
-      <button className="wordmark" onClick={onHome}>
-        Van Asch Visuals
-      </button>
-      {showBack ? (
-        <button className="header-back" onClick={onBack}>
+    <header className={classes} style={{ viewTransitionName: 'site-header' }}>
+      <ScrollLink className="wordmark">Van Asch Visuals</ScrollLink>
+      {projectId ? (
+        <Link
+          className="header-back"
+          href={`/#project-${projectId}`}
+          transitionTypes={['nav-back']}
+          scroll={false}
+        >
           ← Alle projecten
-        </button>
+        </Link>
       ) : (
         <nav className="site-nav">
-          <button onClick={() => onNav('projects')}>Projecten</button>
-          <button onClick={() => onNav('about')}>Over mij</button>
-          <button onClick={() => onNav('contact')}>Contact</button>
+          <ScrollLink section="projects">Projecten</ScrollLink>
+          <ScrollLink section="about">Over mij</ScrollLink>
+          <ScrollLink section="contact">Contact</ScrollLink>
         </nav>
       )}
     </header>
