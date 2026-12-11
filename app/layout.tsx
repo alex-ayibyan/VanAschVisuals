@@ -24,7 +24,7 @@ export const metadata: Metadata = {
     description: "Fotografieportfolio van Ziggy Van Asch.",
     url: siteUrl,
     siteName: "Ziggy Van Asch",
-    images: [{ url: "/zvaprofile.jpeg", width: 800, height: 1000 }],
+    images: [{ url: "/zvaprofile.jpeg", width: 971, height: 1066 }],
     locale: "nl_BE",
     type: "website",
   },
@@ -33,9 +33,6 @@ export const metadata: Metadata = {
     title: "Ziggy Van Asch — Fotografie",
     description: "Fotografieportfolio van Ziggy Van Asch.",
     images: ["/zvaprofile.jpeg"],
-  },
-  icons: {
-    icon: "/favicon.ico",
   },
 };
 
@@ -50,7 +47,8 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="nl" className={archivo.variable}>
-      <body>{children}</body>
+      {/* Browser extensions (e.g. ColorZilla) add attributes to <body>; don't warn about those */}
+      <body suppressHydrationWarning>{children}</body>
     </html>
   );
 }

@@ -4,12 +4,16 @@
 // while the original stays stored untouched.
 
 const PRESETS = {
+  /** Tiny blurred stand-in shown while the real image loads (~1 KB) */
+  placeholder: 'f_auto,q_1,e_blur:1000,w_40',
   /** Admin thumbnails */
   thumb: 'f_auto,q_auto,c_fill,w_320,h_320',
   /** Project cover cards on the homepage */
   card: 'f_auto,q_auto,c_limit,w_1000',
   /** Images in the horizontal project gallery */
   gallery: 'f_auto,q_auto,c_limit,w_1200,h_1200',
+  /** Full-width images in the project story */
+  large: 'f_auto,q_auto,c_limit,w_2000,h_2000',
   /** Full-screen lightbox */
   full: 'f_auto,q_auto,c_limit,w_2400,h_2400',
 } as const;
@@ -18,13 +22,17 @@ export type CloudinaryPreset = keyof typeof PRESETS;
 
 const UPLOAD_SEGMENT = '/image/upload/';
 
+export function isCloudinary(url: string | undefined): boolean {
+  return !!url && url.includes('res.cloudinary.com') && url.includes(UPLOAD_SEGMENT);
+}
+
 /**
  * Returns a resized Cloudinary URL for the given preset.
  * Non-Cloudinary URLs (e.g. local /images/... fallbacks) are returned unchanged.
  */
 export function cldUrl(url: string | undefined, preset: CloudinaryPreset): string {
   if (!url) return '';
-  if (!url.includes('res.cloudinary.com') || !url.includes(UPLOAD_SEGMENT)) return url;
+  if (!isCloudinary(url)) return url;
 
   const [base, rest] = url.split(UPLOAD_SEGMENT, 2);
   // Skip if the URL already carries a transformation such as "w_800,q_auto"
